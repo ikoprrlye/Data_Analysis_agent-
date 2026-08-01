@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LangGraph 数据分析 Agent</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body class="bg-light">
+  <div class="container py-5">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        <h2 class="card-title mb-3">LangGraph Excel 数据分析 Agent</h2>
+        <p class="text-muted">上传 Excel 文件，系统会自动完成数据分析、摘要生成和可视化图表输出。</p>
+        <form id="upload-form" enctype="multipart/form-data">
+          <div class="mb-3">
+            <input class="form-control" type="file" name="file" accept=".xlsx,.xls" required>
+          </div>
+          <button class="btn btn-primary" type="submit">开始分析</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="row mt-4">
+      <div class="col-lg-7">
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <h5 class="card-title">可视化图表</h5>
+            <div id="chart-container"></div>
+          </div>
+        </div>
+      </div>
+      <div class="col-lg-5">
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <h5 class="card-title">数据摘要</h5>
+            <div id="summary" class="summary-shell">
+              <div class="text-muted">等待上传数据…</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card shadow-sm mt-4">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="card-title mb-0">分析报告</h5>
+          <button id="download-pdf" class="btn btn-outline-primary btn-sm" type="button">下载 PDF</button>
+        </div>
+        <div id="report" class="markdown-body border rounded p-3">等待生成报告…</div>
+      </div>
+    </div>
+  </div>
+
+  <style>
+    body {
+      font-family: 'Segoe UI', Roboto, sans-serif;
+      background: #f5f7fb;
+      color: #1f2937;
+    }
+    .card {
+      border: 0;
+      border-radius: 16px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+    }
+    .btn-primary {
+      border-radius: 999px;
+      padding: 0.6rem 1.2rem;
+    }
+    .markdown-body {
+      background: #ffffff;
+      font-size: 0.95rem;
+      line-height: 1.7;
+      color: #334155;
+      white-space: normal;
+      border-color: #e2e8f0 !important;
+    }
+    .markdown-body h1,
+    .markdown-body h2,
+    .markdown-body h3 {
+      margin-top: 1rem;
+      margin-bottom: 0.5rem;
+      color: #0f172a;
+      font-weight: 600;
+    }
+    .markdown-body ul {
+      padding-left: 1.2rem;
+    }
+    .markdown-body p {
+      margin-bottom: 0.6rem;
+    }
+    .summary-shell {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .summary-card {
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      padding: 12px 14px;
+      background: #ffffff;
+    }
+    .summary-title {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: #111827;
+      margin-bottom: 6px;
+    }
+    .summary-pill {
+      display: inline-block;
+      padding: 3px 8px;
+      margin: 2px 4px 2px 0;
+      border-radius: 999px;
+      background: #f1f5f9;
+      color: #475569;
+      font-size: 0.8rem;
+    }
+    .summary-list {
+      margin: 0;
+      padding-left: 16px;
+      color: #64748b;
+      font-size: 0.9rem;
+    }
+    .summary-stat {
+      display: flex;
+      justify-content: space-between;
+      padding: 3px 0;
+      font-size: 0.9rem;
+      color: #475569;
+    }
+    .chart-wrap {
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      padding: 8px;
+      margin-bottom: 12px;
+    }
+    .chart-title-inline {
+      font-size: 0.9rem;
+      color: #64748b;
+      margin-bottom: 6px;
+    }
+  </style>
+
+  <script>
+    const form = document.getElementById('upload-form');
+    const chartContainer = document.getElementById('chart-container');
+    const summaryDom = document.getElementById('summary');
+    const reportDom = document.getElementById('report');
+    const downloadBtn = document.getElementById('download-pdf');
+    let charts = [];
+    let lastReport = '';
+    let lastCharts = [];
+
+    function renderCharts(configs) {
+      charts.forEach(chart => chart.dispose());
+      charts = [];
+      chartContainer.innerHTML = '';
+      if (!configs || configs.length === 0) {
+        return;
+      }
+
+      configs.forEach((config, index) => {
+        const wrap = document.createElement('div');
+        wrap.style.height = '280px';
+        wrap.className = 'chart-wrap';
+        const title = document.createElement('div');
+        title.className = 'chart-title-inline';
+        title.textContent = config.title?.text || `图表 ${index + 1}`;
+        chartContainer.appendChild(title);
+        chartContainer.appendChild(wrap);
+
+        const chart = echarts.init(wrap);
+        chart.setOption({
+          ...config,
+          tooltip: { trigger: 'axis' },
+          grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+        }, true);
+        charts.push(chart);
+      });
+    }
+
+    window.addEventListener('resize', () => {
+      charts.forEach(chart => chart.resize());
+    });
+
+    function renderSummary(summary) {
+      if (!summary) {
+        summaryDom.innerHTML = '<div class="text-muted">等待上传数据…</div>';
+        return;
+      }
+
+      const numericColumns = summary.numeric_columns || [];
+      const categoricalColumns = summary.categorical_columns || [];
+      const valueCounts = summary.value_counts || {};
+      const stats = summary.descriptive_stats || [];
+
+      const cards = [];
+      cards.push(`
+        <div class="summary-card">
+          <div class="summary-title">概览</div>
+          <div class="summary-stat"><span>行数</span><strong>${summary.rows || 0}</strong></div>
+          <div class="summary-stat"><span>字段</span><strong>${(summary.columns || []).length}</strong></div>
+          <div class="summary-stat"><span>数值字段</span><strong>${numericColumns.length}</strong></div>
+        </div>
+      `);
+
+      if (numericColumns.length > 0) {
+        cards.push(`
+          <div class="summary-card">
+            <div class="summary-title">数值字段</div>
+            ${numericColumns.map(col => `<span class="summary-pill">${col}</span>`).join('')}
+          </div>
+        `);
+      }
+
+      if (stats.length > 0) {
+        const firstStat = stats[0] || {};
+        const statItems = Object.entries(firstStat).slice(0, 4);
+        cards.push(`
+          <div class="summary-card">
+            <div class="summary-title">关键统计</div>
+            <ul class="summary-list">
+              ${statItems.map(([key, value]) => `<li>${key}: ${Number(value).toFixed(2)}</li>`).join('')}
+            </ul>
+          </div>
+        `);
+      }
+
+      if (Object.keys(valueCounts).length > 0) {
+        const topField = Object.keys(valueCounts)[0];
+        const topEntries = Object.entries(valueCounts[topField]).slice(0, 3);
+        cards.push(`
+          <div class="summary-card">
+            <div class="summary-title">常见类别</div>
+            <ul class="summary-list">
+              ${topEntries.map(([k, v]) => `<li>${k}: ${v}</li>`).join('')}
+            </ul>
+          </div>
+        `);
+      }
+
+      summaryDom.innerHTML = cards.join('');
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const formData = new FormData(form);
+      summaryDom.innerHTML = '<div class="text-muted">分析中...</div>';
+      reportDom.textContent = '分析中...';
+
+      const response = await fetch('/analyze', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        summaryDom.textContent = data.error || '分析失败';
+        reportDom.textContent = data.error || '分析失败';
+        return;
+      }
+
+      renderSummary(data.summary);
+      lastReport = data.report || '';
+      reportDom.innerHTML = renderMarkdown(data.report || '');
+      lastCharts = data.chart_configs || [data.chart_config];
+      renderCharts(lastCharts);
+    });
+
+    function escapeHtml(text) {
+      return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function renderMarkdown(markdown) {
+      if (!markdown) return '等待生成报告…';
+      return markdown
+        .split('\n')
+        .map(line => {
+          if (/^###\s/.test(line)) return `<h3>${escapeHtml(line.replace(/^###\s/, ''))}</h3>`;
+          if (/^##\s/.test(line)) return `<h2>${escapeHtml(line.replace(/^##\s/, ''))}</h2>`;
+          if (/^#\s/.test(line)) return `<h1>${escapeHtml(line.replace(/^#\s/, ''))}</h1>`;
+          if (/^-\s/.test(line)) return `<li>${escapeHtml(line.replace(/^-\s/, ''))}</li>`;
+          if (!line.trim()) return '<div></div>';
+          return `<p>${escapeHtml(line)}</p>`;
+        })
+        .join('');
+    }
+
+    downloadBtn.addEventListener('click', async () => {
+      if (!lastReport) {
+        alert('请先上传文件并生成报告');
+        return;
+      }
+
+      const printWindow = window.open('', '_blank');
+      if (!printWindow) {
+        alert('请允许浏览器弹出新窗口');
+        return;
+      }
+
+      const chartImages = [];
+      for (const chart of charts) {
+        chartImages.push(chart.getDataURL({ type: 'png', pixelRatio: 2 }));
+      }
+
+      const html = `
+        <html>
+          <head>
+            <title>分析报告</title>
+            <style>
+              body { font-family: Arial, sans-serif; padding: 24px; color: #111; }
+              h1, h2, h3 { color: #0f172a; }
+              ul { padding-left: 20px; }
+              .chart-block { margin: 20px 0; page-break-inside: avoid; }
+              .chart-img { width: 100%; max-width: 100%; }
+            </style>
+          </head>
+          <body>
+            <h1>分析报告</h1>
+            <div>${renderMarkdown(lastReport)}</div>
+            ${chartImages.map((img, index) => `<div class="chart-block"><h3>图表 ${index + 1}</h3><img class="chart-img" src="${img}" /></div>`).join('')}
+          </body>
+        </html>
+      `;
+
+      printWindow.document.write(html);
+      printWindow.document.close();
+      printWindow.focus();
+      setTimeout(() => {
+        printWindow.print();
+      }, 500);
+    });
+  </script>
+</body>
+</html>
