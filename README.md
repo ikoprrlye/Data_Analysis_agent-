@@ -35,15 +35,11 @@
 ```text
 .
 ├── app.py                  # 主应用与分析流程
-├── main.py                 # 入口脚本
 ├── requirements.txt        # 项目依赖
 ├── templates/
 │   └── index.html          # 前端页面
-├── static/
 ├── output/
 │   └── report.md           # 导出报告输出目录
-├── tests/
-│   └── test_app.py         # 回归测试
 └── .env                    # 环境变量配置（本地使用）
 ```
 
